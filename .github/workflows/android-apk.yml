@@ -1,0 +1,42 @@
+name: MARS APK
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+      - name: Build preview
+        run: |
+          mkdir -p work/sdk work/app
+          if [ -f Main.java ]; then
+            cp -r AndroidManifest.xml Main.java build.sh assets res work/app/
+          else
+            unzip -q MARS-Studio-source.zip -d work/app
+          fi
+          cd work
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o sdk/ecj.jar
+          echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  sdk/ecj.jar' | sha256sum -c -
+          umask 077
+          openssl rand -hex 16 > pass
+          keytool -genkeypair -keystore mars.p12 -alias mars -storepass:file pass -keyalg RSA -keysize 3072 -validity 10000 -dname CN=MARS
+          cd app
+          sed -i 's/package="kz.mars.pocketstudio"/package="kz.mars.pocketstudio.preview"/;s/android:name=".Main"/android:name="kz.mars.pocketstudio.Main"/;s/android:label="MARS Studio"/android:label="MARS Preview"/' AndroidManifest.xml
+          BT="$ANDROID_HOME/build-tools/34.0.0" JAR="$ANDROID_HOME/platforms/android-34/android.jar" bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MARS-APK
+          path: work/app/out/MARS-Studio.apk
+          if-no-files-found: error
